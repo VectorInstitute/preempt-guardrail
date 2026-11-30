@@ -10,7 +10,7 @@ from transformers import AutoConfig, AutoTokenizer
 
 from preempt.bio import ID_TO_TAG, spans_from_tags
 from preempt.contracts import EntitySpan
-from preempt.spans import covering_windows, currency_spans, merge_overlapping_spans, normalize_span
+from preempt.spans import covering_windows, fill_money_spans, merge_overlapping_spans, normalize_span
 
 
 class DistilBertRecognizer:
@@ -119,26 +119,9 @@ class DistilBertRecognizer:
         if len(windows) > 1:
             normalized = merge_overlapping_spans(normalized)
         # The checkpoint tags many "$10,000" style amounts as O, or as an ID
-        # that covers only the digits before the comma. A symbol-led amount
-        # fills that gap unless a MONEY span already covers it.
-        for start, end in currency_spans(text):
-            if any(span.label == "MONEY" and span.start <= start and span.end >= end for span in normalized):
-                continue
-            normalized = [
-                span for span in normalized if not (span.label == "MONEY" and span.start < end and start < span.end)
-            ]
-            normalized.append(
-                EntitySpan(
-                    start=start,
-                    end=end,
-                    text=text[start:end],
-                    label="MONEY",
-                    confidence=1.0,
-                    source="currency",
-                )
-            )
-        normalized.sort(key=lambda span: (span.start, span.end))
-        return normalized
+        # that covers only the digits before the comma, and finds few
+        # "12,000 dollars" amounts. Pattern amounts fill those gaps.
+        return fill_money_spans(text, normalized)
 
     def _spans_in_window(self, text: str, char_start: int, char_end: int) -> list[EntitySpan]:
         """Run one window and return spans in the coordinates of ``text``."""

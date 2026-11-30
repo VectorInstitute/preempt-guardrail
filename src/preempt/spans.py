@@ -11,6 +11,18 @@ _CURRENCY_AMOUNT = re.compile(
     r"(?<![\w])[$£€¥₩฿₺₽₹₦₨₪៛]\s?(?P<before>\d+(?:,\d+)*(?:\.\d+)?)(?![\w])"
     r"|(?<![\w])(?P<after>\d+(?:,\d+)*(?:\.\d+)?)\s?[$£€¥₩฿₺₽₹₦₨₪៛](?![\w])"
 )
+# An amount next to a dollar word: "12,000 dollars", "12k USD", "450k Bermudian
+# Dollar", "Brunei Dollar 688080", "USD 500". Up to three capitalized words may
+# name the currency. The NER checkpoint misses most of these (15 of 119 on the
+# detection set). Lowercase "usd"/"cad" needs a space before it, and a ":" next
+# to the match rejects it, so hex such as "4cad:ad4b" in an IPv6 address is not
+# an amount.
+_AMOUNT_NUMBER = r"\d+(?:,\d+)*(?:\.\d+)?[kKmMbB]?"
+_DOLLAR_WORD = r"(?:(?i:dollars?)|USD|CAD|(?<=\s)(?i:usd|cad))"
+_DOLLAR_WORD_AMOUNT = re.compile(
+    rf"(?<![\w.,:])(?P<before>{_AMOUNT_NUMBER})\s?(?:[A-Z][A-Za-z.]*\s+){{0,3}}{_DOLLAR_WORD}(?![\w:])"
+    rf"|(?<![\w:]){_DOLLAR_WORD}\s?(?P<after>{_AMOUNT_NUMBER})(?![\w:])"
+)
 
 
 def normalize_span(text: str, start: int, end: int, label: str) -> tuple[int, int]:
@@ -172,6 +184,65 @@ def currency_spans(text: str) -> list[tuple[int, int]]:
         group = "before" if match.group("before") else "after"
         spans.append(match.span(group))
     return spans
+
+
+def dollar_word_spans(text: str) -> list[tuple[int, int]]:
+    """Return character bounds of amounts written next to a dollar word.
+
+    Parameters
+    ----------
+    text : str
+        Source text.
+
+    Returns
+    -------
+    list[tuple[int, int]]
+        ``(start, end)`` of the numeric amount, such as ``12,000`` in
+        ``12,000 dollars``, ``12k`` in ``12k Hong Kong Dollar``, or ``500`` in
+        ``USD 500``. The words stay in the source text.
+
+    """
+    spans: list[tuple[int, int]] = []
+    for match in _DOLLAR_WORD_AMOUNT.finditer(text):
+        group = "before" if match.group("before") else "after"
+        spans.append(match.span(group))
+    return spans
+
+
+def fill_money_spans(text: str, spans: list[EntitySpan]) -> list[EntitySpan]:
+    """Add a MONEY span for each pattern amount that no MONEY span covers.
+
+    Pattern amounts are ``currency_spans`` and ``dollar_word_spans``. A pattern
+    amount is unambiguous, so it replaces any span it overlaps, of any label
+    (an AGE on the "52" of "52 dollars", a MONEY or ID on part of "$10,000").
+
+    Parameters
+    ----------
+    text : str
+        Source text.
+    spans : list[EntitySpan]
+        Spans already found in ``text``, for example by a model.
+
+    Returns
+    -------
+    list[EntitySpan]
+        ``spans`` plus the added amounts (``source`` is ``currency``), in
+        start order.
+
+    """
+    filled = list(spans)
+    for start, end in sorted(set(currency_spans(text) + dollar_word_spans(text))):
+        # Skip if a MONEY span already covers this amount.
+        if any(span.label == "MONEY" and span.start <= start and span.end >= end for span in filled):
+            continue
+        # Remove any span that overlaps with this amount.
+        filled = [span for span in filled if not (span.start < end and start < span.end)]
+        # Add a MONEY span for this amount.
+        filled.append(
+            EntitySpan(start=start, end=end, text=text[start:end], label="MONEY", confidence=1.0, source="currency")
+        )
+    filled.sort(key=lambda span: (span.start, span.end))
+    return filled
 
 
 def join_name_spans(text: str, spans: list[EntitySpan]) -> list[str]:

@@ -19,6 +19,23 @@ If two different ages or m-LDP amounts in one text are noised to the same fake, 
 - A large amount at a high ε is no longer redacted. Before, `$139,000` at ε = 5 came back as `[REDACTED]`.
 - `k`, `M`, and `B` suffixes are expanded before noise or encryption: `3.7k` is 3700 and `2M` is 2,000,000. Before, m-LDP redacted these amounts and FPE produced values such as `7.0k4296572`. The fake is a plain number. m-LDP decrypt restores `3.7k` as written. FPE decrypt gives `3700`.
 
+### New: amounts written with a dollar word
+
+`DistilBertRecognizer` now adds a `MONEY` span for an amount next to a dollar word, the format the checkpoint missed most: `12,000 dollars`, `12k USD`, `40 usd`, `450k Bermudian Dollar`, `Brunei Dollar 688080`, `USD 500`. As with `$10,000`, only the number is the span, so the word stays in the text.
+
+`RegexRecognizer` (exported from `preempt`) applies the same patterns to any recognizer, or on its own:
+
+```python
+from preempt import RegexRecognizer, Sanitizer
+from preempt.gliner_recognizer import GlinerRecognizer
+
+sanitizer = Sanitizer(RegexRecognizer(GlinerRecognizer(path)), key, tweak)
+```
+
+A pattern amount now replaces any model span it overlaps, of any label. Before, `DistilBertRecognizer` dropped only an overlapping `MONEY` span, so an `ID` or `AGE` on part of an amount was kept next to the added `MONEY` span. In "got 52 dollars", the model's `AGE` on `52` becomes `MONEY`.
+
+A number next to "dollar" in another sense is also tagged, for example `12` in "Room 12 Dollar Lane". It is then encrypted as an amount.
+
 ## 0.1.0
 
 First open-source release of the library. It finds names, ages, and money amounts in a prompt, replaces them, and can put the originals back after the model call.

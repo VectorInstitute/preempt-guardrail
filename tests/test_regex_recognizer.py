@@ -62,7 +62,7 @@ def test_dollar_word_amounts_are_found(text: str, expected: list[str]) -> None:
     ],
 )
 def test_text_without_a_dollar_amount_has_no_span(text: str) -> None:
-    """A dollar word with no number right before it, or a longer word, is not an amount."""
+    """Text with no number next to a whole dollar word has no span."""
     assert _amounts(text) == []
 
 

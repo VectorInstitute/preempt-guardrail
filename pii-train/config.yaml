@@ -21,7 +21,7 @@ build:
     MONEY: 5000
   negative_fraction: 0.10   # no-PII texts, as a share of positive texts; one per negative template
   max_fills_per_template: 8
-  validation_fraction: 0.05
+  validation_fraction: 0.06
 paths:
   pool: templates/pool.jsonl
   out_dir: data/

@@ -9,6 +9,9 @@ Constraints and history for later sessions. Sources: `README.md`, `pii-bench/rep
   - `feat/training` (`train`) — fine-tune the DistilBERT NER for `NAME`, `AGE`, `MONEY`.
   - `feat/ner-bench` (`ner-bench`) — detection accuracy, quantization, and latency.
   - `feat/pii-bench` (`pii-bench`) — utility and privacy across ε, verifiable tasks, and an LLM judge.
+  - `feat/pii-train` (`pii-train`) — a synthetic NER training set to replace the Ai4Privacy data. Code is adapted from `pii-bench` but does not import it.
+- `pii-train` provenance: the teacher writes placeholder templates only, and seeded samplers fill them (Faker names, MIT), so labels are exact by construction. No existing PII tagger, including our Ai4Privacy-trained model, labels, filters, or pre-annotates anything; that would make the student a derivative of Ai4Privacy. `config.yaml` `teacher.allowed_models` lists teachers cleared for an Apache-2.0 release (`gpt-oss-120b`, `gpt-oss-20b`). Generation refuses other teachers, and the build refuses a pool containing their templates. The benchmark templates were written by `claude-sonnet-5-5` and are not reused.
+- `pii-train` quotas count mentions in the train split (NAME 10k, AGE 5k, MONEY 5k), not texts. Templates are split into train and validation before filling, so no template is on both sides and train meets its quota exactly. Pass `--exclude <pii-bench templates dir>` to both `generate_templates` and `build` to drop training templates within 0.5 word-4-gram Jaccard of a benchmark template.
 - The default install runs an exported ONNX graph. `DistilBertRecognizer` defaults to PyTorch and needs the `torch` extra. Pass `backend="onnx"` on a default install. GLiNER and checkpoint export are the `gliner` and `export` extras.
 - Benchmark data is synthetic. Keep real personal data, including public chat corpora, out of ground-truth metrics. A later sanity-check corpus needs a license check and a separate PII relabel.
 - Scored detection set: 36 templates × 10 fills = 360 prompts in `data/dataset.jsonl`. 240 are incidental (email drafts, general explanations). 120 are verifiable (retirement, age gates, savings rate, raise). Recognizer and sanitizer ran on all 360 at ε = 1 via `metrics.detection`.
@@ -40,6 +43,9 @@ Constraints and history for later sessions. Sources: `README.md`, `pii-bench/rep
 - `pii-bench/sanitizers/preempt_adapter.py` `_locate_spans` still finds originals by plain substring. That code is only on `feat/pii-bench` and needs the same rule there. `rehydrate_names_from_map` in `pii-bench/sanitizers/text_utils.py` uses `(?<!\w)…(?!\w)`, which would match `1` inside `1,250`.
 - Leave ordinary look-alikes alone this round. A later hard-negative slice is place names that are also given names.
 - Unsupported, so absent from the dataset: ages as words, birth dates, birth years, decades ("early 50s"), relative ages ("I'll be 60 next month"); money as words, slang ("about 85 grand"), ranges, or relations ("2x my spouse's salary").
+- `pii-train` span boundaries: NAME excludes titles ("Dr."); AGE is the number only ("42", "forty-two"); MONEY includes symbol, code, magnitude suffix, and currency word (`$2.5M`, `1.200,50 €`, `50 grand`, `2 lakh rupees`). This matches the benchmark gold, which includes `$`. A full name is one NAME span, while the run 407944 model tags first and last names separately.
+- A model trained on `pii-train` will tag money that `_parse_amount` returns `None` for: `1,250 USD`, `€1.200`, `1.200,50 €`, `CHF 1 250`, `$3.5bn`, `50 grand`, `fifty dollars`, `₹2,50,000`, `2 lakh rupees` (checked on `main`). `$2.5M` parses. Until the sanitizer reads currency codes and words, non-`$` symbols, `bn`, and other grouping styles, those spans become `[REDACTED]`. That is safe for privacy but loses utility.
+- Negative templates have no slots, so all their fills are the same text. The build uses each negative template once, which is why negatives get about a third of the generation jobs.
 - `runs/sweep-v2/` is the earlier 90-prompt sweep. It is a different run from the 360-prompt detection pass.
 
 ## Tooling & Environment Quirks
@@ -50,7 +56,7 @@ Constraints and history for later sessions. Sources: `README.md`, `pii-bench/rep
 - `pyfpe` 0.10.3 requires `pycryptodome==3.10.1`. pip-audit flags that release (PYSEC-2026-1811, fixed in 3.19.1). `tool.uv.override-dependencies` lifts it. The FF3 round-trip tests pass on pycryptodome 4.x.
 - Extras: `uv sync --extra torch`, `--extra gliner`, `--extra export`.
 - Dev and test dependencies: `uv sync --dev`. Drop a group with `uv sync --no-group docs`.
-- Branch stacks, checked out on that branch: `uv sync --group train`, `--group ner-bench`, or `--group pii-bench`.
+- Branch stacks, checked out on that branch: `uv sync --group train`, `--group ner-bench`, `--group pii-bench`, or `--group pii-train`. `pii-train/tests` are skipped when Faker is not installed.
 - `[tool.uv]` overrides and `[tool.uv.sources]` are not in published metadata. A `pip install preempt-guardrail` still gets `pycryptodome==3.10.1` from `pyfpe` and PyPI `optimum-onnx` for the `export` extra.
 - Hatchling puts every non-ignored file under `src/preempt` in the wheel, so `names_dataset.json` ships and `*.ipynb` is excluded explicitly. The sdist has an `include` list so plans, benchmarks, and docs stay out. Check with `uv build` and list `dist/`.
 - `uv lock` fails inside the agent sandbox because it clones `optimum-onnx` with git. Run it unsandboxed.

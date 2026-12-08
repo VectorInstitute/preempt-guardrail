@@ -1,0 +1,27 @@
+teacher:
+  default_model: gpt-oss-120b   # override with TEACHER_MODEL in .env
+  # Only teachers whose outputs can ship in an Apache-2.0 dataset. Add a model
+  # here, with its license, after it has been cleared.
+  allowed_models:
+    gpt-oss-120b: Apache-2.0
+    gpt-oss-20b: Apache-2.0
+  temperature: 1.0
+  templates_per_job: 8
+  workers: 8
+generation:
+  target_templates: 3500
+  seed: 20261207
+  near_duplicate_threshold: 0.5   # word 4-gram Jaccard
+build:
+  seed: 20261207
+  # Entity mentions in the train split, not texts.
+  mention_targets:
+    NAME: 10000
+    AGE: 5000
+    MONEY: 5000
+  negative_fraction: 0.10   # no-PII texts, as a share of positive texts; one per negative template
+  max_fills_per_template: 8
+  validation_fraction: 0.05
+paths:
+  pool: templates/pool.jsonl
+  out_dir: data/

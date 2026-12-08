@@ -1,5 +1,6 @@
 [files]
-extend-exclude = ["src/preempt/names_dataset.json"]
+# Teacher output with hex template ids; not hand-written text.
+extend-exclude = ["src/preempt/names_dataset.json", "pii-train/templates/*.jsonl"]
 
 [default]
 # Notebook outputs store ANSI codes as `\u001b[...m`, which glues `m` onto the next word.

@@ -24,6 +24,7 @@ runs/
 
 .env
 pii-bench/data/
+pii-train/data/
 src/preempt/demo-old.ipynb
 # Local training downloads. Not used by the library.
 training-data/

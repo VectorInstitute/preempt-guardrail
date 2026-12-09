@@ -15,10 +15,6 @@ LABEL_PROMPTS: dict[str, str] = {
     "NAME": "person",
     "AGE": "age",
     "MONEY": "money amount",
-    "EMAIL": "email address",
-    "PHONE": "phone number",
-    "ADDRESS": "address",
-    "ID": "identification number",
 }
 
 

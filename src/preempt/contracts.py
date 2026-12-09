@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 
-LABELS = ("NAME", "AGE", "MONEY", "EMAIL", "PHONE", "ADDRESS", "ID")
+LABELS = ("NAME", "AGE", "MONEY")
 
 SANITIZER_ENTITY = {"Name": "NAME", "Money": "MONEY", "Age": "AGE"}
 

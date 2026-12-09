@@ -2,7 +2,7 @@
 
 import pytest
 
-from preempt.bio import IGNORE_TAG_ID, TAG_TO_ID, spans_from_tags, tags_from_spans
+from preempt.bio import IGNORE_TAG_ID, TAG_NAMES, TAG_TO_ID, spans_from_tags, tags_from_spans
 from preempt.contracts import (
     EntitySpan,
     validate_span,
@@ -25,6 +25,11 @@ def test_validate_span_rejects_unknown_label() -> None:
     """Labels outside the canonical set are rejected."""
     with pytest.raises(ValueError, match="unknown label"):
         validate_span("Ben", EntitySpan(0, 3, "Ben", "PERSON", 1.0, "test"))
+
+
+def test_tag_set_is_bio_over_name_age_money() -> None:
+    """Three labels give O plus a B- and I- tag each."""
+    assert TAG_NAMES == ("O", "B-NAME", "I-NAME", "B-AGE", "I-AGE", "B-MONEY", "I-MONEY")
 
 
 def test_bio_round_trip() -> None:
@@ -60,7 +65,7 @@ def test_multi_token_span_uses_i_tag() -> None:
 def test_overlapping_spans_are_rejected() -> None:
     """Two entities that cover the same token are an error."""
     with pytest.raises(ValueError, match="overlapping"):
-        tags_from_spans([(0, 3)], [(0, 3, "NAME"), (0, 2, "ID")])
+        tags_from_spans([(0, 3)], [(0, 3, "NAME"), (0, 2, "AGE")])
 
 
 def test_stray_i_tag_is_dropped() -> None:

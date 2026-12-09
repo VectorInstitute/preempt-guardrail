@@ -49,7 +49,7 @@ CASES: tuple[tuple[str, str], ...] = (
 def main() -> None:
     """Print every look-alike the recognizer marks as NAME, AGE, or MONEY."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model-path", type=Path, default=REPO_DIR / "runs/407944/onnx")
+    parser.add_argument("--model-path", type=Path, default=REPO_DIR / "pii-train/runs/461545/onnx")
     parser.add_argument("--onnx-file", default="model.onnx")
     args = parser.parse_args()
 

@@ -40,7 +40,8 @@ repos:
       entry: python3 -m mypy --config-file pyproject.toml
       language: system
       types: [python]
-      exclude: "tests"
+      # pii-bench is a hyphenated tree; mypy rejects it as a package name.
+      exclude: "^(tests/|pii-bench/)"
 
   - repo: https://github.com/crate-ci/typos
     rev: v1.50.3

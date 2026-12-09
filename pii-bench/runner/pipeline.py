@@ -24,7 +24,6 @@ from pathlib import Path
 
 import yaml
 from dotenv import load_dotenv
-
 from llm.clients import OpenAICompatibleClient, create_generator_client
 from metrics.detection import load_items
 from metrics.verifiable import ANSWER_LABELS, answers_agree, parse_final_answer
@@ -122,9 +121,10 @@ def run_item(
 
 
 def load_done(results_path: Path) -> set[tuple[str, float, int]]:
-    """Load the set of items that have already been run. A rerun skips anything already done, 
+    """Load the set of items that have already been run. A rerun skips anything already done,
     and a failed item is retried on the next run.
-    Same item + same draw + same base seed → same noise, so the item is already done."""
+    Same item + same draw + same base seed → same noise, so the item is already done.
+    """
     if not results_path.exists():
         return set()
     with results_path.open() as f:
@@ -146,9 +146,7 @@ def summarize(results_path: Path) -> str:
             return "n/a"
         return f"{sum(scored)}/{len(scored)} = {sum(scored) / len(scored):.2f}"
 
-    parse_fail = sum(
-        answer is None for r in verifiable for answer in (r.answer_a, r.answer_a_prime, r.answer_b)
-    )
+    parse_fail = sum(answer is None for r in verifiable for answer in (r.answer_a, r.answer_a_prime, r.answer_b))
     lines += [
         f"Decision parity A vs A' (noise floor): {rate([r.parity_a_a_prime for r in verifiable])}",
         f"Decision parity A vs B  (sanitized):   {rate([r.parity_a_b for r in verifiable])}",
@@ -164,7 +162,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run-id", default="pilot")
     parser.add_argument("--dataset", type=Path, default=BENCH_DIR / config["paths"]["data_dir"] / "dataset.jsonl")
-    parser.add_argument("--model-path", type=Path, default=REPO_DIR / "runs/407944/onnx")
+    parser.add_argument("--model-path", type=Path, default=REPO_DIR / "pii-train/runs/461545/onnx")
     parser.add_argument("--backend", choices=["onnx", "pytorch"], default="onnx")
     parser.add_argument("--onnx-file", default="model.onnx")
     # --draw picks which sanitizer run you're doing for each prompt. Same draw number, same noise. Different draw number, different noise.
@@ -190,7 +188,13 @@ def main() -> None:
         key = (item.id, args.epsilon, args.draw)
         if key not in done:
             todo.append(item)
-    logger.info("%d items, %d already done, %d to run (%d generator calls max)", len(items), len(items) - len(todo), len(todo), 3 * len(todo))
+    logger.info(
+        "%d items, %d already done, %d to run (%d generator calls max)",
+        len(items),
+        len(items) - len(todo),
+        len(todo),
+        3 * len(todo),
+    )
 
     if todo:
         recognizer = DistilBertRecognizer(
@@ -225,7 +229,9 @@ def main() -> None:
                     continue
                 out.write(record.model_dump_json() + "\n")
                 out.flush()
-                logger.info("[%s] done (A=%s A'=%s B=%s)", item.id, record.answer_a, record.answer_a_prime, record.answer_b)
+                logger.info(
+                    "[%s] done (A=%s A'=%s B=%s)", item.id, record.answer_a, record.answer_a_prime, record.answer_b
+                )
 
     print(summarize(results_path))
 

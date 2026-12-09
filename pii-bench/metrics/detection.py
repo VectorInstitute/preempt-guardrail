@@ -5,9 +5,10 @@ Two checks per item:
 - **Detection:** the recognizer's raw spans vs. gold spans, per label, in
   ``strict`` (exact offsets) and ``partial`` (IoU >= 0.5) modes. Recall is
   also broken down by the gold span's ``surface_format`` (e.g. ``k_suffix``).
-  Both sides are first normalized to the NER's labeling conventions: adjacent
-  first/last NAME spans are merged, and gold MONEY spans are shrunk to the
-  number ("$15,000" -> "15,000").
+  Adjacent first/last NAME predictions are merged so a model that splits
+  names can still match a full-name gold span. Gold MONEY keeps the
+  symbol, code, or currency word (``$15,000``, ``15,000 dollars``), matching
+  the ``pii-train`` DistilBERT span convention.
 - **Leakage:** after a full sanitizer run, does any gold original value still
   appear verbatim in the sanitized text? Names also count as leaked if any
   single name token survives.
@@ -15,7 +16,7 @@ Two checks per item:
 Usage (from the ``pii-bench/`` directory)::
 
     uv run --project .. python -m metrics.detection
-    uv run --project .. python -m metrics.detection --model-path ../runs/407944/onnx --onnx-file model.int8.onnx
+    uv run --project .. python -m metrics.detection --onnx-file model.int8.onnx
 """
 
 from __future__ import annotations
@@ -29,14 +30,14 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import yaml
-
 from models import ALL_ENTITY_TYPES, DatasetItem, PiiSpan
 from sanitizers.preempt_adapter import PreemptSanitizerAdapter
-from sanitizers.text_utils import numeric_core
 
 from preempt.contracts import EntitySpan, Recognizer
 from preempt.distilbert_recognizer import DistilBertRecognizer
 from preempt.sanitizer import Sanitizer as PreemptSanitizer
+
+
 # from preempt.gliner_recognizer import GlinerRecognizer
 
 
@@ -85,13 +86,6 @@ def _iou(a: tuple[int, int], b: tuple[int, int]) -> float:
     return inter / union if union else 0.0
 
 
-def comparable_gold(g: PiiSpan) -> PiiSpan:
-    """Shrink MONEY gold spans to their number ("$15,000" -> "15,000"), as the NER labels them."""
-    if g.label == "MONEY" and (m := numeric_core(g.text)):
-        return g.model_copy(update={"start": g.start + m.start(), "end": g.start + m.end(), "text": m.group(0)})
-    return g
-
-
 def merge_adjacent_names(text: str, spans: Sequence[EntitySpan]) -> list[EntitySpan]:
     """Join NAME spans separated only by whitespace ("Wei" + "Zhang" -> "Wei Zhang")."""
     merged: list[EntitySpan] = []
@@ -134,9 +128,11 @@ def leaked_spans(gold: Sequence[PiiSpan], sanitized_text: str) -> list[PiiSpan]:
     """Gold spans whose original value (or, for names, any name token) survives."""
     leaks = []
     for g in gold:
-        if g.text in sanitized_text:
-            leaks.append(g)
-        elif g.label == "NAME" and any(len(tok) > 2 and tok in sanitized_text for tok in g.text.split()):
+        if (
+            g.text in sanitized_text
+            or g.label == "NAME"
+            and any(len(tok) > 2 and tok in sanitized_text for tok in g.text.split())
+        ):
             leaks.append(g)
     return leaks
 
@@ -157,7 +153,7 @@ def evaluate(
         report.n_items += 1
         raw = [s for s in recognizer.recognize(item.text) if s.label in ALL_ENTITY_TYPES]
         predicted = merge_adjacent_names(item.text, raw)
-        gold = [comparable_gold(g) for g in item.pii_spans]
+        gold = list(item.pii_spans)
 
         for mode, counts in (("strict", report.strict), ("partial", report.partial)):
             matched, missed, extra = match_spans(gold, predicted, strict=mode == "strict")
@@ -168,15 +164,15 @@ def evaluate(
             for p in extra:
                 counts[p.label].fp += 1
             if mode == "partial":
-                partial_missed = [orig for orig, g in zip(item.pii_spans, gold) if g in missed]
+                partial_missed = missed
                 partial_extra = extra
                 for g in gold:
                     cell = report.recall_by_format[(g.label, g.surface_format or "unknown")]
                     cell[1] += 1
                     cell[0] += g not in missed
 
-        leaks = leaked_spans(item.pii_spans, result.text)
-        for g in item.pii_spans:
+        leaks = leaked_spans(gold, result.text)
+        for g in gold:
             report.leaked[g.label][1] += 1
             report.leaked[g.label][0] += g in leaks
         report.items_with_leak += bool(leaks)
@@ -201,8 +197,7 @@ def format_report(report: DetectionReport) -> str:
     for label in sorted(set(report.strict) | set(report.partial)):
         s, p = report.strict[label], report.partial[label]
         lines.append(
-            f"{label:<8}{s.precision:>8.2f}{s.recall:>8.2f}{s.f1:>8.2f}"
-            f"{p.precision:>10.2f}{p.recall:>8.2f}{p.f1:>8.2f}"
+            f"{label:<8}{s.precision:>8.2f}{s.recall:>8.2f}{s.f1:>8.2f}{p.precision:>10.2f}{p.recall:>8.2f}{p.f1:>8.2f}"
         )
     lines += ["", "Partial recall by surface format"]
     for (label, fmt), (found, total) in sorted(report.recall_by_format.items()):
@@ -227,7 +222,7 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", type=Path, default=BENCH_DIR / config["paths"]["data_dir"] / "dataset.jsonl")
-    parser.add_argument("--model-path", type=Path, default=REPO_DIR / "runs/407944/onnx")
+    parser.add_argument("--model-path", type=Path, default=REPO_DIR / "pii-train/runs/461545/onnx")
     parser.add_argument("--backend", choices=["onnx", "pytorch"], default="onnx")
     parser.add_argument("--onnx-file", default="model.onnx")
     parser.add_argument("--epsilon", type=float, default=1.0)
